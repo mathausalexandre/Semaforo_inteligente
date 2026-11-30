@@ -1,0 +1,310 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Semáforo Inteligente de Ruído</title>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #101827;
+    color: white;
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+}
+
+.container {
+    background: #1e293b;
+    width: 100%;
+    max-width: 420px;
+    padding: 30px;
+    border-radius: 20px;
+    text-align: center;
+    box-shadow: 0 10px 35px #0005;
+}
+
+h1 {
+    font-size: 25px;
+    margin-bottom: 10px;
+}
+
+.subtitle {
+    color: #94a3b8;
+    margin-bottom: 25px;
+}
+
+.semaforo {
+    background: #0f172a;
+    width: 125px;
+    margin: auto;
+    padding: 15px;
+    border-radius: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.luz {
+    width: 90px;
+    height: 90px;
+    border-radius: 50%;
+    opacity: 0.2;
+    margin: auto;
+    transition: 0.3s;
+}
+
+.vermelho { background: #ef4444; }
+.amarelo { background: #facc15; }
+.verde { background: #22c55e; }
+
+.ativo {
+    opacity: 1;
+    box-shadow: 0 0 25px currentColor;
+}
+
+#nivel {
+    font-size: 48px;
+    font-weight: bold;
+    margin: 25px 0 10px;
+}
+
+#estado {
+    font-size: 20px;
+    font-weight: bold;
+    margin-bottom: 20px;
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    border: none;
+    border-radius: 10px;
+    font-size: 17px;
+    font-weight: bold;
+    cursor: pointer;
+    margin-top: 10px;
+}
+
+#iniciar {
+    background: #22c55e;
+    color: white;
+}
+
+#parar {
+    background: #ef4444;
+    color: white;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.legenda {
+    margin-top: 25px;
+    text-align: left;
+    line-height: 2;
+    font-size: 14px;
+    color: #cbd5e1;
+}
+
+.aviso {
+    margin-top: 20px;
+    font-size: 12px;
+    color: #94a3b8;
+    line-height: 1.5;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>🚦 Semáforo Inteligente</h1>
+    <p class="subtitle">Monitoramento de ruídos em tempo real</p>
+
+    <div class="semaforo">
+        <div id="luzVermelha" class="luz vermelho"></div>
+        <div id="luzAmarela" class="luz amarelo"></div>
+        <div id="luzVerde" class="luz verde"></div>
+    </div>
+
+    <div id="nivel">-- dB</div>
+    <div id="estado">Aguardando microfone...</div>
+
+    <button id="iniciar" onclick="iniciarMonitoramento()">
+        🎤 Iniciar monitoramento
+    </button>
+
+    <button id="parar" onclick="pararMonitoramento()" disabled>
+        Parar monitoramento
+    </button>
+
+    <div class="legenda">
+        🟢 Verde: abaixo de 60 dB<br>
+        🟡 Amarelo: de 60 até 80 dB<br>
+        🔴 Vermelho: acima de 80 dB
+    </div>
+
+    <p class="aviso">
+        É necessário permitir o acesso ao microfone.
+        A medição exibida é uma estimativa e precisa
+        de calibração para representar dB SPL reais.
+    </p>
+
+</div>
+
+<script>
+let audioContext;
+let analyser;
+let microphone;
+let stream;
+let animationId;
+
+// Ajuste este valor usando um medidor de referência.
+// O valor inicial é apenas ilustrativo.
+let calibracao = 100;
+
+async function iniciarMonitoramento() {
+
+    try {
+
+        stream = await navigator.mediaDevices
+            .getUserMedia({ audio: true });
+
+        audioContext = new (
+            window.AudioContext ||
+            window.webkitAudioContext
+        )();
+
+        if (audioContext.state === "suspended") {
+            await audioContext.resume();
+        }
+
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 2048;
+
+        microphone = audioContext.createMediaStreamSource(stream);
+
+        microphone.connect(analyser);
+
+        document.getElementById("iniciar").disabled = true;
+        document.getElementById("parar").disabled = false;
+
+        detectarSom();
+
+    } catch (erro) {
+
+        alert("Não foi possível acessar o microfone. Verifique as permissões.");
+
+        console.error(erro);
+    }
+}
+
+function detectarSom() {
+
+    const dados = new Float32Array(analyser.fftSize);
+
+    analyser.getFloatTimeDomainData(dados);
+
+    // Calcula o RMS do sinal do microfone
+    let soma = 0;
+
+    for (let i = 0; i < dados.length; i++) {
+        soma += dados[i] * dados[i];
+    }
+
+    const rms = Math.sqrt(soma / dados.length);
+
+    // Converte o sinal em dBFS e aplica o ajuste de calibração
+    let dbfs = 20 * Math.log10(Math.max(rms, 0.000001));
+
+    let decibeis = Math.max(0, dbfs + calibracao);
+
+    // Arredonda o valor apresentado
+    decibeis = Math.round(decibeis);
+
+    atualizarSemaforo(decibeis);
+
+    animationId = requestAnimationFrame(detectarSom);
+}
+
+function atualizarSemaforo(db) {
+
+    const vermelho = document.getElementById("luzVermelha");
+    const amarelo = document.getElementById("luzAmarela");
+    const verde = document.getElementById("luzVerde");
+
+    const nivel = document.getElementById("nivel");
+    const estado = document.getElementById("estado");
+
+    // Apaga todas as luzes
+    vermelho.classList.remove("ativo");
+    amarelo.classList.remove("ativo");
+    verde.classList.remove("ativo");
+
+    nivel.textContent = db + " dB";
+
+    if (db > 80) {
+
+        vermelho.classList.add("ativo");
+
+        estado.textContent = "🚨 RUÍDO MUITO ALTO";
+        estado.style.color = "#ef4444";
+
+    } else if (db >= 60) {
+
+        amarelo.classList.add("ativo");
+
+        estado.textContent = "⚠️ RUÍDO MODERADO";
+        estado.style.color = "#facc15";
+
+    } else {
+
+        verde.classList.add("ativo");
+
+        estado.textContent = "✅ AMBIENTE SILENCIOSO";
+        estado.style.color = "#22c55e";
+
+    }
+}
+
+function pararMonitoramento() {
+
+    cancelAnimationFrame(animationId);
+
+    if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+    }
+
+    if (audioContext) {
+        audioContext.close();
+    }
+
+    document.getElementById("iniciar").disabled = false;
+    document.getElementById("parar").disabled = true;
+
+    document.getElementById("nivel").textContent = "-- dB";
+    document.getElementById("estado").textContent =
+        "Monitoramento encerrado";
+
+    document.querySelectorAll(".luz").forEach(luz => {
+        luz.classList.remove("ativo");
+    });
+}
+</script>
+
+</body>
+</html>
